@@ -5,12 +5,11 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import requests
 
-TICKET = os.environ.get("TICKET_MP")
-GMAIL_USER = os.environ.get("GMAIL_USER")
-GMAIL_APP_PASS = os.environ.get("GMAIL_APP_PASS")
-CORREO_DESTINO = os.environ.get("CORREO_DESTINO")
+TICKET = os.environ.get("TICKET_MP", "").strip()
+GMAIL_USER = os.environ.get("GMAIL_USER", "").strip()
+GMAIL_APP_PASS = os.environ.get("GMAIL_APP_PASS", "").replace(" ", "").strip()
+CORREO_DESTINO = os.environ.get("CORREO_DESTINO", "").strip()
 
-# Palabras clave de tus rubros (en minúsculas)
 PALABRAS_CLAVE = [
     "obra menor", "obras menores", "construccion", "construcción",
     "mantencion", "mantención", "gasfiteria", "gasfitería", "electricidad",
@@ -63,7 +62,10 @@ def enviar_correo(lista_encontradas):
     msg.attach(MIMEText(html, "html"))
 
     servidor = "smtp." + "gmail.com"
-    with smtplib.SMTP_SSL(servidor, 465) as server:
+    with smtplib.SMTP(servidor, 587, timeout=30) as server:
+        server.ehlo()
+        server.starttls()
+        server.ehlo()
         server.login(GMAIL_USER, GMAIL_APP_PASS)
         server.sendmail(GMAIL_USER, CORREO_DESTINO, msg.as_string())
 
