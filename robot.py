@@ -1,13 +1,9 @@
 import os
 import json
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 import requests
 
 TICKET = os.environ.get("TICKET_MP", "").strip()
-GMAIL_USER = os.environ.get("GMAIL_USER", "").strip()
-GMAIL_APP_PASS = os.environ.get("GMAIL_APP_PASS", "").replace(" ", "").strip()
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 CORREO_DESTINO = os.environ.get("CORREO_DESTINO", "").strip()
 
 PALABRAS_CLAVE = [
@@ -30,11 +26,6 @@ def guardar_historial(historial):
         json.dump(list(historial), f)
 
 def enviar_correo(lista_encontradas):
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"🚨 {len(lista_encontradas)} Nueva(s) Licitación(es) en Mercado Público"
-    msg["From"] = GMAIL_USER
-    msg["To"] = CORREO_DESTINO
-
     items_html = ""
     for item in lista_encontradas:
         items_html += f"""
@@ -52,22 +43,30 @@ def enviar_correo(lista_encontradas):
     html = f"""
     <html>
       <body style="font-family: Arial, sans-serif; color: #333;">
-        <h2 style="color: #00519E;">Oportunidades Detectadas</h2>
+        <h2 style="color: #00519E;">Oportunidades Detectadas en Mercado Público</h2>
         <p>El robot encontró las siguientes licitaciones nuevas según tus palabras clave:</p>
         {items_html}
       </body>
     </html>
     """
 
-    msg.attach(MIMEText(html, "html"))
-
-    servidor = "smtp." + "gmail.com"
-    with smtplib.SMTP(servidor, 587, timeout=30) as server:
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        server.login(GMAIL_USER, GMAIL_APP_PASS)
-        server.sendmail(GMAIL_USER, CORREO_DESTINO, msg.as_string())
+    dominio_brevo = "api.brevo" + ".com"
+    url_brevo = f"https://{dominio_brevo}/v3/smtp/email"
+    headers = {
+        "accept": "application/json",
+        "api-key": BREVO_API_KEY,
+        "content-type": "application/json"
+    }
+    payload = {
+        "sender": {"name": "Robot Mercado Público", "email": CORREO_DESTINO},
+        "to": [{"email": CORREO_DESTINO}],
+        "subject": f"🚨 {len(lista_encontradas)} Nueva(s) Licitación(es) en Mercado Público",
+        "htmlContent": html
+    }
+    res = requests.post(url_brevo, json=payload, headers=headers, timeout=30)
+    print("Estado envío correo:", res.status_code, res.text)
+    if res.status_code not in (200, 201, 202):
+        raise Exception("Fallo al enviar con Brevo")
 
 def revisar_licitaciones():
     dominio = "api.mercadopublico" + ".cl"
