@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import unicodedata
 import requests
 
 TICKET = os.environ.get("TICKET_MP", "").strip()
@@ -14,18 +15,32 @@ PALABRAS_CLAVE = [
     "impresora", "multifuncional", "fotocopiadora", "toner", "tóner"
 ]
 
-# Zonas habilitadas en Los Lagos (Provincia de Palena)
-COMUNAS_PALENA = ["chaiten", "chaitén", "palena", "futaleufu", "futaleufú"]
-
-# Palabras territoriales para validar licitaciones tradicionales
-TERRITORIO_LICITACIONES = [
-    "aysen", "aysén", "coyhaique", "coihaique", "cisnes", "la junta",
-    "puyuhuapi", "cochrane", "chile chico", "guaitecas", "ibañez", "ibáñez",
-    "ohiggins", "o'higgins", "tortel", "lago verde",
-    "chaiten", "chaitén", "palena", "futaleufu", "futaleufú"
-]
+COMUNAS_PALENA_EXACTAS = {"chaiten", "palena", "futaleufu"}
 
 ARCHIVO_HISTORIAL = "enviados.json"
+
+def normalizar(texto):
+    if not texto:
+        return ""
+    texto = str(texto).lower().strip()
+    return "".join(
+        c for c in unicodedata.normalize("NFD", texto)
+        if unicodedata.category(c) != "Mn"
+    )
+
+def es_territorio_valido(region, comuna):
+    reg = normalizar(region)
+    com = normalizar(comuna)
+    
+    # 1. Toda la Región de Aysén (código 11 o nombre oficial de región)
+    if reg == "11" or "aysen" in reg:
+        return True
+        
+    # 2. En Región de Los Lagos (código 10 o nombre oficial), SOLO las 3 comunas de Palena
+    if reg == "10" or "lagos" in reg:
+        return any(c in com for c in COMUNAS_PALENA_EXACTAS)
+        
+    return False
 
 def cargar_historial():
     if os.path.exists(ARCHIVO_HISTORIAL):
@@ -55,7 +70,6 @@ def revisar_compra_agil(historial):
     url = f"https://{dominio_v2}/v2/compra-agil"
     headers = {"ticket": TICKET}
     
-    # Región 11 = Aysén, Región 10 = Los Lagos
     params = [
         ("estado", "publicada"),
         ("region", "11"),
@@ -90,28 +104,28 @@ def revisar_compra_agil(historial):
             else:
                 region_id = str(item.get("region") or "")
                 nombre_inst = str(inst)
-                comuna_inst = ""
+                comuna_inst = str(item.get("comuna") or "")
 
-            texto_zona = f"{nombre_inst} {comuna_inst} {nombre} {descripcion}".lower()
-            
-            # Validar zona: Toda la Región 11 (Aysén) o comunas de Palena si es Región 10
-            es_aysen = (region_id == "11") or ("aysen" in texto_zona) or ("aysén" in texto_zona)
-            es_palena = any(c in texto_zona for c in COMUNAS_PALENA)
-            
-            if not (es_aysen or es_palena):
-                continue
+            # Validación estricta solo por Región y Comuna oficial
+            if not es_territorio_valido(region_id, comuna_inst):
+                # Respaldo por si Compra Ágil omite el campo comuna pero lo indica en el organismo
+                if region_id == "10" or "lagos" in normalizar(region_id):
+                    if not any(c in normalizar(nombre_inst) for c in COMUNAS_PALENA_EXACTAS):
+                        continue
+                else:
+                    continue
 
-            texto_rubro = f"{nombre} {descripcion}".lower()
-            if any(p in texto_rubro for p in PALABRAS_CLAVE):
+            texto_rubro = normalizar(f"{nombre} {descripcion}")
+            if any(normalizar(p) in texto_rubro for p in PALABRAS_CLAVE):
                 historial.add(codigo)
                 nuevas_ca += 1
                 web = "www.mercadopublico" + ".cl"
                 enlace = f"https://{web}/CompraAgil/Modules/Cotizaciones/DetalleCotizacion.aspx?id={codigo}"
                 
                 mensaje = (
-                    f"⚡ <b>Nueva Compra Ágil (Zona Sur)</b>\n\n"
+                    f"⚡ <b>Nueva Compra Ágil</b>\n\n"
                     f"📌 <b>Nombre:</b> {nombre}\n"
-                    f"🏢 <b>Organismo:</b> {nombre_inst}\n"
+                    f"🏢 <b>Organismo:</b> {nombre_inst} ({comuna_inst})\n"
                     f"🆔 <b>Código:</b> <code>{codigo}</code>\n"
                     f"⏳ <b>Cierre:</b> {cierre}\n\n"
                     f"🔗 <a href='{enlace}'>Ver Compra Ágil en Mercado Público</a>"
@@ -146,11 +160,9 @@ def revisar_licitaciones(historial):
         if not codigo or codigo in historial:
             continue
 
-        # Primero filtra por rubro para no gastar consultas innecesarias
-        if not any(p in nombre.lower() for p in PALABRAS_CLAVE):
+        if not any(normalizar(p) in normalizar(nombre) for p in PALABRAS_CLAVE):
             continue
 
-        # Consulta el detalle de esa licitación para confirmar la región/comuna
         time.sleep(2.5)
         url_det = f"https://{dominio}{ruta}?codigo={codigo}&ticket={TICKET}"
         res_det = requests.get(url_det, timeout=30)
@@ -162,21 +174,21 @@ def revisar_licitaciones(historial):
             continue
             
         comprador = det_list[0].get("Comprador", {})
-        region_comp = str(comprador.get("RegionUnidad", ""))
-        comuna_comp = str(comprador.get("ComunaUnidad", ""))
-        org_comp = str(comprador.get("NombreOrganismo", ""))
+        region_comp = comprador.get("RegionUnidad", "")
+        comuna_comp = comprador.get("ComunaUnidad", "")
+        org_comp = comprador.get("NombreOrganismo", "")
         
-        texto_geo = f"{region_comp} {comuna_comp} {org_comp} {nombre}".lower()
-        if any(z in texto_geo for z in TERRITORIO_LICITACIONES):
+        # Validación estricta únicamente sobre RegionUnidad y ComunaUnidad oficiales
+        if es_territorio_valido(region_comp, comuna_comp):
             historial.add(codigo)
             nuevas_lic += 1
             web = "www.mercadopublico" + ".cl"
             enlace = f"http://{web}/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs={codigo}"
             
             mensaje = (
-                f"🚨 <b>Nueva Licitación (Zona Sur)</b>\n\n"
+                f"🚨 <b>Nueva Licitación</b>\n\n"
                 f"📌 <b>Nombre:</b> {nombre}\n"
-                f"🏢 <b>Organismo:</b> {org_comp} ({comuna_comp})\n"
+                f"🏢 <b>Organismo:</b> {org_comp} ({comuna_comp} - {region_comp})\n"
                 f"🆔 <b>Código:</b> <code>{codigo}</code>\n"
                 f"⏳ <b>Cierre:</b> {cierre}\n\n"
                 f"🔗 <a href='{enlace}'>Ver ficha en Mercado Público</a>"
@@ -190,4 +202,4 @@ if __name__ == "__main__":
     ca = revisar_compra_agil(historial)
     lic = revisar_licitaciones(historial)
     guardar_historial(historial)
-    print(f"Revisión completada: {ca} Compras Ágiles y {lic} Licitaciones nuevas en zona.")
+    print(f"Revisión completada: {ca} Compras Ágiles y {lic} Licitaciones nuevas.")
