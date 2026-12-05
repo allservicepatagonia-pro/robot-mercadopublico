@@ -1,0 +1,40 @@
+name: Revisar Mercado Publico
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar librerías
+        run: pip install requests
+
+      - name: Ejecutar robot
+        env:
+          TICKET_MP: ${{ secrets.TICKET_MP }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASS: ${{ secrets.GMAIL_APP_PASS }}
+          CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+        run: python robot.py
+
+      - name: Guardar historial
+        run: |
+          git config --local user.email "bot@github.com"
+          git config --local user.name "Bot MP"
+          git add enviados.json
+          git commit -m "Actualizar historial" || exit 0
+          git push
