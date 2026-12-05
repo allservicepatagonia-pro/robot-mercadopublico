@@ -26,8 +26,7 @@ jobs:
       - name: Ejecutar robot
         env:
           TICKET_MP: ${{ secrets.TICKET_MP }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASS: ${{ secrets.GMAIL_APP_PASS }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
         run: python robot.py
 
