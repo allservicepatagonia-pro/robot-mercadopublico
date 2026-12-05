@@ -26,8 +26,8 @@ jobs:
       - name: Ejecutar robot
         env:
           TICKET_MP: ${{ secrets.TICKET_MP }}
-          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
-          CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
         run: python robot.py
 
       - name: Guardar historial
