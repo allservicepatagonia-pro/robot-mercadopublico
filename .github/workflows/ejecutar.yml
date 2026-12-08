@@ -2,9 +2,13 @@ name: Revisar Mercado Publico
 
 on:
   schedule:
-    # Corre cada 1 hora, de 09:00 a 19:00 hrs de Chile (12:00 a 22:00 UTC), de lunes a viernes
-    - cron: '0 12-22 * * 1-5'
+    # Corre a las 12:00 y 19:00 hrs de Chile (15:00 y 22:00 UTC), de lunes a viernes
+    - cron: '0 15,22 * * 1-5'
   workflow_dispatch:
+
+concurrency:
+  group: bot-mercadopublico
+  cancel-in-progress: false
 
 permissions:
   contents: write
